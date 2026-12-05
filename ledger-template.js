@@ -679,9 +679,18 @@ function reflow(force, alwaysWrite) {
     if (id) assign[id] = String(fmt1(ws.Cells(r, cAssign).Value2)).trim();
   }
 
-  // ① 分表「淘汰」（同时记下非淘汰行的录取状态，重建后写回）
+  // ① 先读总表的「录取状态」列作为底稿（分表为空时不会把已有结果冲掉）
   var moved = 0;
   var statusOf = {};
+  var cStatusBase = m['录取状态'];
+  if (cStatusBase) {
+    for (var rb = 2; rb <= n; rb++) {
+      var idb = String(fmt1(ws.Cells(rb, cId).Value2)).trim();
+      if (!idb) continue;
+      var sb = String(fmt1(ws.Cells(rb, cStatusBase).Value2)).trim();
+      if (sb) statusOf[idb] = sb;
+    }
+  }
   var sheetNames = [];
   for (var i = 1; i <= Application.Sheets.Count; i++) sheetNames.push(Application.Sheets.Item(i).Name);
   sheetNames.forEach(function (name) {
@@ -721,7 +730,8 @@ function reflow(force, alwaysWrite) {
     for (var r2 = 0; r2 < ids.length; r2++) {
       var id2 = String(fmt1(ids[r2] ? (ids[r2][0] !== undefined ? ids[r2][0] : ids[r2]) : '')).trim();
       var av = (id2 && assign[id2] !== undefined) ? assign[id2] : '';
-      var sv = (id2 && statusOf[id2] !== undefined) ? statusOf[id2] : '';
+      var curStatus = cStatus ? String(fmt1(ws.Cells(r2, cStatus).Value2)).trim() : '';
+      var sv = (id2 && statusOf[id2] !== undefined) ? statusOf[id2] : curStatus;
       aCol.push([av]); sCol.push([sv]);
       if (av || sv) changed = true;
     }
@@ -952,7 +962,7 @@ function logRun(text) {
   var stamp = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
               p(d.getHours()) + ':' + p(d.getMinutes());
   ws.Range(ws.Cells(r, 1), ws.Cells(r, 2)).Value2 = [[stamp, String(text).slice(0, 1200)]];
-  if (r > 500) { try { ws.Range('A2:B' + (r - 400)).ClearContents(); } catch (e) {} }
+  if (r > 2000) { try { ws.Range('A2:B' + (r - 1500)).ClearContents(); } catch (e) {} }   // 只保留最近 1500 条
 }
 
 /* 定时任务入口：建表(首次) + 拉答卷 + 归位
@@ -1147,6 +1157,13 @@ function debug() {
     for (var r = 2; r <= lastRow(ws); r++) {
       var a = String(fmt1(ws.Cells(r, m['分配状态']).Value2)).trim();
       if (a) out.assign[a] = (out.assign[a] || 0) + 1;
+    }
+    out.status = {};
+    if (m['录取状态']) {
+      for (var rs = 2; rs <= lastRow(ws); rs++) {
+        var sv = String(fmt1(ws.Cells(rs, m['录取状态']).Value2)).trim();
+        if (sv) out.status[sv] = (out.status[sv] || 0) + 1;
+      }
     }
     out.firstAssign = String(fmt1(ws.Cells(2, m['分配状态']).Value2)).trim();
     out.firstId = String(fmt1(ws.Cells(2, m['entry_id']).Value2)).trim();
