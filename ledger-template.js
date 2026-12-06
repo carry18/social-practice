@@ -735,27 +735,42 @@ function reflow(force, alwaysWrite) {
   // ③ 写回总表（分配状态 + 录取状态）
   var cStatus = m['录取状态'];
   var stepErr = '';
+  console.log('step③ start');
   if (n >= 2) {
-    var ids = ws.Range(ws.Cells(2, cId), ws.Cells(n, cId)).Value2 || [];
+    var ids = [];
+    try { ids = ws.Range(ws.Cells(2, cId), ws.Cells(n, cId)).Value2 || []; }
+    catch (eIds) { console.log('③读id失败: ' + eIds); ids = []; }
     var aCol = [], sCol = [], changed = false;
     for (var r2 = 0; r2 < ids.length; r2++) {
-      var id2 = String(fmt1(ids[r2] ? (ids[r2][0] !== undefined ? ids[r2][0] : ids[r2]) : '')).trim();
+      var cellV = ids[r2];
+      var id2 = String(fmt1(cellV && cellV[0] !== undefined ? cellV[0] : cellV)).trim();
       var av = (id2 && assign[id2] !== undefined) ? assign[id2] : '';
-      var curStatus = cStatus ? String(fmt1(ws.Cells(r2, cStatus).Value2)).trim() : '';
-      var sv = (id2 && statusOf[id2] !== undefined) ? statusOf[id2] : curStatus;
+      var sv = (id2 && statusOf[id2] !== undefined) ? statusOf[id2] : '';
       aCol.push([av]); sCol.push([sv]);
       if (av || sv) changed = true;
     }
+    console.log('③准备写入 rows=' + ids.length + ' changed=' + changed);
     if (changed) {
-      try { ws.Range(ws.Cells(2, cAssign), ws.Cells(1 + ids.length, cAssign)).Value2 = aCol; }
-      catch (eA1) { stepErr += '[③分配]' + (eA1 && eA1.message ? eA1.message : eA1); }
+      // 整列写；失败退回逐格（WPS 对数组写入偶发"数据解析失败"）
+      var okA = false;
+      try { ws.Range(ws.Cells(2, cAssign), ws.Cells(1 + ids.length, cAssign)).Value2 = aCol; okA = true; }
+      catch (eA1) {
+        stepErr += '[③分配整列]' + (eA1 && eA1.message ? eA1.message : eA1);
+        for (var iA = 0; iA < aCol.length; iA++) {
+          try { ws.Cells(2 + iA, cAssign).Value2 = aCol[iA][0]; } catch (eA2) {}
+        }
+      }
       if (cStatus) {
         try { ws.Range(ws.Cells(2, cStatus), ws.Cells(1 + ids.length, cStatus)).Value2 = sCol; }
-        catch (eA2) { stepErr += '[③录取]' + (eA2 && eA2.message ? eA2.message : eA2); }
+        catch (eS1) {
+          stepErr += '[③录取整列]' + (eS1 && eS1.message ? eS1.message : eS1);
+          for (var iS = 0; iS < sCol.length; iS++) {
+            try { ws.Cells(2 + iS, cStatus).Value2 = sCol[iS][0]; } catch (eS2) {}
+          }
+        }
       }
     }
   }
-
   console.log('step③ done: ' + Object.keys(assign).length + ' 分配 / ' + Object.keys(statusOf).length + ' 状态');
   // ④ 重建分表与调剂池
   // 先读队名列表（支队对照 B 列），用于把 A 列值映射到分表名
