@@ -727,6 +727,7 @@ function reflow(force, alwaysWrite) {
 
   // ③ 写回总表（分配状态 + 录取状态）
   var cStatus = m['录取状态'];
+  var stepErr = '';
   if (n >= 2) {
     var ids = ws.Range(ws.Cells(2, cId), ws.Cells(n, cId)).Value2 || [];
     var aCol = [], sCol = [], changed = false;
@@ -739,8 +740,12 @@ function reflow(force, alwaysWrite) {
       if (av || sv) changed = true;
     }
     if (changed) {
-      try { ws.Range(ws.Cells(2, cAssign), ws.Cells(1 + ids.length, cAssign)).Value2 = aCol; } catch (eA1) {}
-      if (cStatus) { try { ws.Range(ws.Cells(2, cStatus), ws.Cells(1 + ids.length, cStatus)).Value2 = sCol; } catch (eA2) {} }
+      try { ws.Range(ws.Cells(2, cAssign), ws.Cells(1 + ids.length, cAssign)).Value2 = aCol; }
+      catch (eA1) { stepErr += '[③分配]' + (eA1 && eA1.message ? eA1.message : eA1); }
+      if (cStatus) {
+        try { ws.Range(ws.Cells(2, cStatus), ws.Cells(1 + ids.length, cStatus)).Value2 = sCol; }
+        catch (eA2) { stepErr += '[③录取]' + (eA2 && eA2.message ? eA2.message : eA2); }
+      }
     }
   }
 
@@ -833,12 +838,16 @@ function reflow(force, alwaysWrite) {
   if (ps) {
     var pm2 = headerMap(ps);
     var pn = lastRow(ps);
-    if (pn >= 2) ps.Range(ps.Cells(2, 1), ps.Cells(pn, pm2['entry_id'])).ClearContents();
-    pool.forEach(function (o, i) {
-      var vals = pickByHeader(o.v, m, pm2, 2);          // 跳过 分配状态、捞入支队
-      ps.Range(ps.Cells(i + 2, 3), ps.Cells(i + 2, 3 + vals.length - 1)).Value2 = [vals];
-      ps.Cells(i + 2, 1).Value2 = '淘汰';
-    });
+    try {
+      if (pn >= 2) ps.Range(ps.Cells(2, 1), ps.Cells(pn, pm2['entry_id'])).ClearContents();
+      if (pool.length) {
+        var pmat = pool.map(function (o) {
+          var vals = pickByHeader(o.v, m, pm2, 2);        // 跳过 分配状态、捞入支队
+          return ['淘汰', ''].concat(vals);
+        });
+        ps.Range(ps.Cells(2, 1), ps.Cells(1 + pmat.length, Math.max(3, 2 + pmat[0].length - 2))).Value2 = pmat;
+      }
+    } catch (ePool) { stepErr += '[②调剂池]' + (ePool && ePool.message ? ePool.message : ePool); }
   }
 
   // ★ 状态快照（误清可还原）
@@ -877,7 +886,8 @@ function reflow(force, alwaysWrite) {
   });
   return 'reflow: 淘汰=' + moved + ', 捞起=' + picked + ', 分表=' + rowsTxt.join(',') +
          ', 调剂池=' + pool.length + ' | ' + dbgTxt +
-         (writeFail ? (' | 写入失败' + writeFail + '次: ' + lastErr) : '');
+         (writeFail ? (' | 写入失败' + writeFail + '次: ' + lastErr) : '') +
+         (stepErr ? (' | 出错段: ' + stepErr) : '');
 }
 
 /* ---------------- 金数据拉取（金山定时任务调用） ---------------- */
