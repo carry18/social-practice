@@ -37,7 +37,7 @@ var CONFIG = {
 /* 手动开关：改成 true 跑一次 = 强制清空重建（跑完记得改回 false） */
 var FORCE_RESET = false;
 
-/* 手动动作开关：留空 = 正常；填 'exportSheet' / 'restoreSheet' 等则优先执行（跑完记得清空） */
+/* 手动动作开关：留空 = 正常；填 'exportSheet' / 'restoreSheet' 等则优先执行（跑完清空） */
 var MANUAL_ACTION = '';
 
 var argv = (typeof Context !== 'undefined' && Context && Context.argv) || {};
@@ -841,14 +841,12 @@ function reflow(force, alwaysWrite) {
     });
   }
 
-  paintAssignCol();
-  // ★ 状态快照：把当前"分配 + 录取"整块落到「状态快照」表（万一误清也能找回）
+  // ★ 状态快照（误清可还原）
   try {
-    var snap = ensureSheet('状态快照');
-    var hdr = ['时间', 'entry_id', '姓名', '分配状态', '录取状态'];
-    snap.Range('A1:E1').Value2 = [hdr];
+    var snapWs = ensureSheet('状态快照');
+    snapWs.Range('A1:E1').Value2 = [['时间', 'entry_id', '姓名', '分配状态', '录取状态']];
     var stamp = new Date().toISOString();
-    var rows = [];
+    var snapRows = [];
     var sw = sheet('总表');
     if (sw) {
       var sm = headerMap(sw), sId = sm['entry_id'], sA = sm['分配状态'], sS = sm['录取状态'], sN = sm['姓名'];
@@ -856,18 +854,18 @@ function reflow(force, alwaysWrite) {
       if (sn2 >= 2) {
         var sb = sw.Range(sw.Cells(2, 1), sw.Cells(sn2, Math.max(sId, sA, sS, sN))).Value2 || [];
         for (var si2 = 0; si2 < sb.length; si2++) {
-          var rr = sb[si2] || [];
-          var sid = String(fmt1(rr[sId - 1])).trim();
+          var rr2 = sb[si2] || [];
+          var sid = String(fmt1(rr2[sId - 1])).trim();
           if (!sid) continue;
-          rows.push([stamp, sid, String(fmt1(rr[sN - 1])).trim(),
-                     String(fmt1(rr[sA - 1])).trim(), sS ? String(fmt1(rr[sS - 1])).trim() : '']);
+          snapRows.push([stamp, sid, String(fmt1(rr2[sN - 1])).trim(),
+                         String(fmt1(rr2[sA - 1])).trim(), sS ? String(fmt1(rr2[sS - 1])).trim() : '']);
         }
       }
     }
-    if (rows.length) {
-      var sn3 = lastRow(snap);
-      if (sn3 >= 2) snap.Range(snap.Cells(2, 1), snap.Cells(sn3, 5)).ClearContents();
-      snap.Range(snap.Cells(2, 1), snap.Cells(1 + rows.length, 5)).Value2 = rows;
+    if (snapRows.length) {
+      var spn = lastRow(snapWs);
+      if (spn >= 2) snapWs.Range(snapWs.Cells(2, 1), snapWs.Cells(spn, 5)).ClearContents();
+      snapWs.Range(snapWs.Cells(2, 1), snapWs.Cells(1 + snapRows.length, 5)).Value2 = snapRows;
     }
   } catch (eSnap) {}
 
@@ -1216,7 +1214,7 @@ function debug() {
   return JSON.stringify(out);
 }
 
-/* ---------------- exportAll：只读导出（整块读，不写表） ---------------- */
+/* ---------------- exportAll：只读导出（整块读，避免超时） ---------------- */
 function exportAll() {
   var out = { at: new Date().toISOString(), total: [], teams: {}, log: [] };
 
@@ -1257,8 +1255,7 @@ function exportAll() {
         var r2 = tb[j] || [];
         var tid = String(fmt1(r2[tm['entry_id'] - 1])).trim();
         if (!tid) continue;
-        arr.push([tid, String(fmt1(r2[0])).trim(),
-                  String(fmt1(r2[(tm['姓名'] || 3) - 1])).trim()]);
+        arr.push([tid, String(fmt1(r2[0])).trim(), String(fmt1(r2[(tm['姓名'] || 3) - 1])).trim()]);
       }
     }
     out.teams[nm] = arr;
@@ -1278,37 +1275,31 @@ function exportAll() {
   return JSON.stringify(out);
 }
 
-/* ---------------- 手工数据导出/回填（开函统计、联络需求表、总览） ---------------- */
+/* ---------------- exportSheet / restoreSheet：开函等手工表搬运 ---------------- */
 var MANUAL_SHEETS = ['开函统计', '企业联络需求表', '支队概况总览'];
 
-/* 导出这几张表的数据区（用于从历史版本搬运） */
 function exportSheet() {
-  var out = { at: new Date().toISOString(), sheets: {} };
+  var out = { at: new Date().toISOString(), sheets: {}, teams: {} };
   MANUAL_SHEETS.forEach(function (nm) {
     var ws = sheet(nm);
     if (!ws) return;
-    var n = lastRow(ws);
-    var m = headerMap(ws);
-    var width = Math.max(ws.UsedRange.Columns.Count, 1);
+    var n = lastRow(ws), width = Math.max(ws.UsedRange.Columns.Count, 1);
     var rows = [];
     if (n >= 2) {
-      var b = ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).Value2 || [];
-      b.forEach(function (r) {
+      var blk = ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).Value2 || [];
+      blk.forEach(function (r) {
         var line = [];
         for (var c = 0; c < width; c++) line.push(String(fmt1(r && r[c])).trim());
-        if (line.some(function (x) { return x !== ''; })) rows.push(line);
+        if (line.join('') !== '') rows.push(line);
       });
     }
-    out.sheets[nm] = { headers: Object.keys(m).sort(function (a, b) { return m[a] - m[b]; }), rows: rows };
+    out.sheets[nm] = { rows: rows };
   });
-  // 顺带导出各分表已填的录取状态（只导有值的）
-  out.teams = {};
   for (var i = 1; i <= Application.Sheets.Count; i++) {
     var nm2 = Application.Sheets.Item(i).Name;
     if (nm2 === '总表' || nm2 === '调剂池' || nm2 === '选项' || nm2 === '同步日志' || nm2 === '状态快照') continue;
     if (MANUAL_SHEETS.indexOf(nm2) >= 0 || nm2 === '支队对照') continue;
-    var ts = sheet(nm2);
-    var tm = headerMap(ts);
+    var ts = sheet(nm2), tm = headerMap(ts);
     if (!tm['entry_id'] || !tm['录取状态']) continue;
     var n2 = lastRow(ts), arr = [];
     if (n2 >= 2) {
@@ -1324,16 +1315,16 @@ function exportSheet() {
   return JSON.stringify(out);
 }
 
-/* 回填：argv.data = exportSheet 的结构；只写这三张表的数据区 + 录取状态 */
 function restoreSheet(argv) {
   var data = argv.data;
+  if (!data) return 'restore: 缺少 data';
   if (typeof data === 'string') data = JSON.parse(data);
   var done = [];
 
   Object.keys(data.sheets || {}).forEach(function (nm) {
     var ws = sheet(nm);
     if (!ws) return;
-    var rows = data.sheets[nm].rows || [];
+    var rows = (data.sheets[nm] && data.sheets[nm].rows) || [];
     var width = Math.max(ws.UsedRange.Columns.Count, 1);
     var n = lastRow(ws);
     if (n >= 2) { try { ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).ClearContents(); } catch (e) {} }
@@ -1343,22 +1334,21 @@ function restoreSheet(argv) {
     done.push(nm + ':' + rows.length);
   });
 
-  // 录取状态：按 entry_id 写回总表
-  var st = data.teams || {};
-  var wsT = sheet('总表');
-  var m = headerMap(wsT), cId = m['entry_id'], cS = m['录取状态'];
   var map = {};
+  var st = data.teams || {};
   Object.keys(st).forEach(function (nm) { st[nm].forEach(function (x) { map[x[0]] = x[1]; }); });
+  var wsT = sheet('总表'), m = headerMap(wsT), cId = m['entry_id'], cS = m['录取状态'];
   var n2 = lastRow(wsT), hit = 0;
-  var ids = wsT.Range(wsT.Cells(2, cId), wsT.Cells(n2, cId)).Value2 || [];
-  var vals = ids.map(function (r) {
-    var id = String(fmt1(r && r[0])).trim();
-    if (map[id]) { hit++; return [map[id]]; }
-    return [''];
-  });
-  if (cS && n2 >= 2) wsT.Range(wsT.Cells(2, cS), wsT.Cells(n2, cS)).Value2 = vals;
+  if (cS && n2 >= 2) {
+    var ids = wsT.Range(wsT.Cells(2, cId), wsT.Cells(n2, cId)).Value2 || [];
+    var vals = ids.map(function (r) {
+      var id = String(fmt1(r && r[0])).trim();
+      if (map[id]) { hit++; return [map[id]]; }
+      return [''];
+    });
+    wsT.Range(wsT.Cells(2, cS), wsT.Cells(n2, cS)).Value2 = vals;
+  }
   done.push('录取状态:' + hit);
-
   try { reflow(true, true); } catch (e) {}
   return 'restore: ' + done.join(' | ');
 }
@@ -1437,17 +1427,3 @@ function status() {
 
 /* ---------------- 入口 ---------------- */
 
-if (action === 'ping') return 'pong';
-if (action === 'ensure') {
-  var tmsg = ensureSheets(argv.teams || []);
-  var amsg = appendEntries(argv.rows || []);
-  return tmsg + ' | ' + amsg;
-}
-if (action === 'appendEntries') return appendEntries(argv.rows || []);
-if (action === 'reflow') return reflow();
-if (action === 'main') return main();
-if (action === 'reset') return resetAll();
-if (action === 'verify') return verify();
-if (action === 'debug') return debug();
-if (action === 'status') return status();
-return '未知 action: ' + action;
