@@ -749,6 +749,7 @@ function reflow(force, alwaysWrite) {
     }
   }
 
+  console.log('step③ done: ' + Object.keys(assign).length + ' 分配 / ' + Object.keys(statusOf).length + ' 状态');
   // ④ 重建分表与调剂池
   // 先读队名列表（支队对照 B 列），用于把 A 列值映射到分表名
   var teamNames = [];
@@ -781,6 +782,7 @@ function reflow(force, alwaysWrite) {
   });
 
   var rebuilt = 0;
+  console.log('step④ start: 队数=' + teamNames.length + ' 分组数=' + Object.keys(byTeam).length + ' 池=' + pool.length);
   var dbg = [];
   Object.keys(byTeam).forEach(function (k) { dbg.push(String(k).slice(0, 14) + ':' + byTeam[k].length); });
   var dbgTxt = '分表分布: ' + (dbg.length ? dbg.join(' ') : '（无）');
@@ -827,6 +829,7 @@ function reflow(force, alwaysWrite) {
   });
 
   // 没有人的分表：清空数据行
+  console.log('step④ 写分表完成: ' + Object.keys(wroteKeys).length);
   teamNames.forEach(function (nm) {
     if (wroteKeys[nm]) return;
     var ts = sheet(nm);
@@ -850,6 +853,7 @@ function reflow(force, alwaysWrite) {
     } catch (ePool) { stepErr += '[②调剂池]' + (ePool && ePool.message ? ePool.message : ePool); }
   }
 
+  console.log('step⑤ 开始快照');
   // ★ 状态快照（误清可还原）
   try {
     var snapWs = ensureSheet('状态快照');
@@ -878,6 +882,7 @@ function reflow(force, alwaysWrite) {
     }
   } catch (eSnap) {}
 
+  console.log('step⑥ 快照完成，开始涂色');
   paintAssignCol();
   var rowsTxt = [];
   teamNames.forEach(function (nm) {
