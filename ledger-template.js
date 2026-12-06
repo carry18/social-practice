@@ -704,7 +704,8 @@ function reflow(force, alwaysWrite) {
   for (var i = 1; i <= Application.Sheets.Count; i++) sheetNames.push(Application.Sheets.Item(i).Name);
   sheetNames.forEach(function (name) {
     if (name === '总表' || name === '调剂池' || name === '支队对照' || name === '支队概况总览' ||
-        name === '企业联络需求表' || name === '开函统计') return;
+        name === '企业联络需求表' || name === '开函统计' || name === '选项' ||
+        name === '同步日志' || name === '状态快照') return;
     var ts = sheet(name);
     if (!ts) return;
     var tm = headerMap(ts);
@@ -1312,6 +1313,26 @@ function exportAll() {
     }
   }
   return JSON.stringify(out);
+}
+
+/* 清理：录取状态里误写入的时间戳（ISO 字符串）→ 清空 */
+function cleanStatus() {
+  var ws = sheet('总表');
+  if (!ws) return '无总表';
+  var m = headerMap(ws), cS = m['录取状态'], cId = m['entry_id'];
+  if (!cS) return '无录取状态列';
+  var n = lastRow(ws), cleared = 0, kept = {};
+  if (n >= 2) {
+    var sts = ws.Range(ws.Cells(2, cS), ws.Cells(n, cS)).Value2 || [];
+    for (var i = 0; i < sts.length; i++) {
+      var v = String(fmt1(sts[i] && sts[i][0] !== undefined ? sts[i][0] : sts[i])).trim();
+      if (/^\d{4}-\d{2}-\d{2}T/.test(v)) {
+        try { ws.Cells(2 + i, cS).Value2 = ''; } catch (e) {}
+        cleared++;
+      } else if (v) { kept[v] = (kept[v] || 0) + 1; }
+    }
+  }
+  return 'cleanStatus: 清除时间戳 ' + cleared + ' 行，保留 ' + JSON.stringify(kept);
 }
 
 /* ---------------- exportSheet / restoreSheet：开函等手工表搬运 ---------------- */
