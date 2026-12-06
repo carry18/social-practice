@@ -840,13 +840,13 @@ function reflow(force, alwaysWrite) {
     if (tn >= 2) { try { ts.Range(ts.Cells(2, 1), ts.Cells(tn, ncolT)).ClearContents(); } catch (eC) {} }
     if (desired.length) {
       var width = ncolT;
-      var mat = desired.map(function (r) {
-        var line = [];
-        for (var k = 0; k < width; k++) line.push(k < r.length ? r[k] : '');
-        return line;
-      });
-      try { ts.Range(ts.Cells(2, 1), ts.Cells(1 + mat.length, width)).Value2 = mat; }
-      catch (eW) { writeFail++; lastErr = (eW && eW.message) ? eW.message : String(eW); }
+      // 逐行写（整块数组赋值在 WPS 上会静默失败）
+      for (var ri = 0; ri < desired.length; ri++) {
+        var rowVals = desired[ri], line = [];
+        for (var k = 0; k < width; k++) line.push(k < rowVals.length ? rowVals[k] : '');
+        try { ts.Range(ts.Cells(ri + 2, 1), ts.Cells(ri + 2, width)).Value2 = [line]; }
+        catch (eRow) { writeFail++; lastErr = (eRow && eRow.message) ? eRow.message : String(eRow); }
+      }
     }
     rebuilt++;
     console.log('④ 写后[' + String(nm).slice(0, 8) + '] ' + (lastRow(ts) - 1) + '行');
