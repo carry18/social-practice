@@ -37,6 +37,9 @@ var CONFIG = {
 /* 手动开关：改成 true 跑一次 = 强制清空重建（跑完记得改回 false） */
 var FORCE_RESET = false;
 
+/* 手动动作开关：留空 = 正常；填 'exportSheet' / 'restoreSheet' 等则优先执行（跑完记得清空） */
+var MANUAL_ACTION = '';
+
 var argv = (typeof Context !== 'undefined' && Context && Context.argv) || {};
 var action = argv.action || 'ping';
 
@@ -1273,6 +1276,91 @@ function exportAll() {
     }
   }
   return JSON.stringify(out);
+}
+
+/* ---------------- 手工数据导出/回填（开函统计、联络需求表、总览） ---------------- */
+var MANUAL_SHEETS = ['开函统计', '企业联络需求表', '支队概况总览'];
+
+/* 导出这几张表的数据区（用于从历史版本搬运） */
+function exportSheet() {
+  var out = { at: new Date().toISOString(), sheets: {} };
+  MANUAL_SHEETS.forEach(function (nm) {
+    var ws = sheet(nm);
+    if (!ws) return;
+    var n = lastRow(ws);
+    var m = headerMap(ws);
+    var width = Math.max(ws.UsedRange.Columns.Count, 1);
+    var rows = [];
+    if (n >= 2) {
+      var b = ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).Value2 || [];
+      b.forEach(function (r) {
+        var line = [];
+        for (var c = 0; c < width; c++) line.push(String(fmt1(r && r[c])).trim());
+        if (line.some(function (x) { return x !== ''; })) rows.push(line);
+      });
+    }
+    out.sheets[nm] = { headers: Object.keys(m).sort(function (a, b) { return m[a] - m[b]; }), rows: rows };
+  });
+  // 顺带导出各分表已填的录取状态（只导有值的）
+  out.teams = {};
+  for (var i = 1; i <= Application.Sheets.Count; i++) {
+    var nm2 = Application.Sheets.Item(i).Name;
+    if (nm2 === '总表' || nm2 === '调剂池' || nm2 === '选项' || nm2 === '同步日志' || nm2 === '状态快照') continue;
+    if (MANUAL_SHEETS.indexOf(nm2) >= 0 || nm2 === '支队对照') continue;
+    var ts = sheet(nm2);
+    var tm = headerMap(ts);
+    if (!tm['entry_id'] || !tm['录取状态']) continue;
+    var n2 = lastRow(ts), arr = [];
+    if (n2 >= 2) {
+      var tb = ts.Range(ts.Cells(2, 1), ts.Cells(n2, Math.max(tm['entry_id'], tm['姓名'] || 3))).Value2 || [];
+      tb.forEach(function (r) {
+        var st = String(fmt1(r && r[0])).trim();
+        var id = String(fmt1(r && r[tm['entry_id'] - 1])).trim();
+        if (id && st) arr.push([id, st, String(fmt1(r[(tm['姓名'] || 3) - 1])).trim()]);
+      });
+    }
+    if (arr.length) out.teams[nm2] = arr;
+  }
+  return JSON.stringify(out);
+}
+
+/* 回填：argv.data = exportSheet 的结构；只写这三张表的数据区 + 录取状态 */
+function restoreSheet(argv) {
+  var data = argv.data;
+  if (typeof data === 'string') data = JSON.parse(data);
+  var done = [];
+
+  Object.keys(data.sheets || {}).forEach(function (nm) {
+    var ws = sheet(nm);
+    if (!ws) return;
+    var rows = data.sheets[nm].rows || [];
+    var width = Math.max(ws.UsedRange.Columns.Count, 1);
+    var n = lastRow(ws);
+    if (n >= 2) { try { ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).ClearContents(); } catch (e) {} }
+    if (rows.length) {
+      ws.Range(ws.Cells(2, 1), ws.Cells(1 + rows.length, Math.max(width, rows[0].length))).Value2 = rows;
+    }
+    done.push(nm + ':' + rows.length);
+  });
+
+  // 录取状态：按 entry_id 写回总表
+  var st = data.teams || {};
+  var wsT = sheet('总表');
+  var m = headerMap(wsT), cId = m['entry_id'], cS = m['录取状态'];
+  var map = {};
+  Object.keys(st).forEach(function (nm) { st[nm].forEach(function (x) { map[x[0]] = x[1]; }); });
+  var n2 = lastRow(wsT), hit = 0;
+  var ids = wsT.Range(wsT.Cells(2, cId), wsT.Cells(n2, cId)).Value2 || [];
+  var vals = ids.map(function (r) {
+    var id = String(fmt1(r && r[0])).trim();
+    if (map[id]) { hit++; return [map[id]]; }
+    return [''];
+  });
+  if (cS && n2 >= 2) wsT.Range(wsT.Cells(2, cS), wsT.Cells(n2, cS)).Value2 = vals;
+  done.push('录取状态:' + hit);
+
+  try { reflow(true, true); } catch (e) {}
+  return 'restore: ' + done.join(' | ');
 }
 
 /* ---------------- perms：只读检查工作表保护/可见性/筛选 ---------------- */
