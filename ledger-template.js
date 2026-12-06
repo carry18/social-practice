@@ -839,6 +839,36 @@ function reflow(force, alwaysWrite) {
   }
 
   paintAssignCol();
+  // ★ 状态快照：把当前"分配 + 录取"整块落到「状态快照」表（万一误清也能找回）
+  try {
+    var snap = ensureSheet('状态快照');
+    var hdr = ['时间', 'entry_id', '姓名', '分配状态', '录取状态'];
+    snap.Range('A1:E1').Value2 = [hdr];
+    var stamp = new Date().toISOString();
+    var rows = [];
+    var sw = sheet('总表');
+    if (sw) {
+      var sm = headerMap(sw), sId = sm['entry_id'], sA = sm['分配状态'], sS = sm['录取状态'], sN = sm['姓名'];
+      var sn2 = lastRow(sw);
+      if (sn2 >= 2) {
+        var sb = sw.Range(sw.Cells(2, 1), sw.Cells(sn2, Math.max(sId, sA, sS, sN))).Value2 || [];
+        for (var si2 = 0; si2 < sb.length; si2++) {
+          var rr = sb[si2] || [];
+          var sid = String(fmt1(rr[sId - 1])).trim();
+          if (!sid) continue;
+          rows.push([stamp, sid, String(fmt1(rr[sN - 1])).trim(),
+                     String(fmt1(rr[sA - 1])).trim(), sS ? String(fmt1(rr[sS - 1])).trim() : '']);
+        }
+      }
+    }
+    if (rows.length) {
+      var sn3 = lastRow(snap);
+      if (sn3 >= 2) snap.Range(snap.Cells(2, 1), snap.Cells(sn3, 5)).ClearContents();
+      snap.Range(snap.Cells(2, 1), snap.Cells(1 + rows.length, 5)).Value2 = rows;
+    }
+  } catch (eSnap) {}
+
+  paintAssignCol();
   var rowsTxt = [];
   teamNames.forEach(function (nm) {
     var ts = sheet(nm);
@@ -1178,6 +1208,68 @@ function debug() {
         var ts = sheet(nm);
         out.teams.push({ name: nm, exists: !!ts, rows: ts ? lastRow(ts) - 1 : -1, header: ts ? Object.keys(headerMap(ts)).slice(0, 5) : [] });
       }
+    }
+  }
+  return JSON.stringify(out);
+}
+
+/* ---------------- exportAll：只读导出（整块读，不写表） ---------------- */
+function exportAll() {
+  var out = { at: new Date().toISOString(), total: [], teams: {}, log: [] };
+
+  var ws = sheet('总表');
+  if (ws) {
+    var m = headerMap(ws);
+    var cId = m['entry_id'], cA = m['分配状态'], cS = m['录取状态'], cN = m['姓名'], cSn = m['序号'];
+    var n = lastRow(ws), width = Math.max(cId || 1, cS || 1, cN || 1, cSn || 1);
+    if (n >= 2) {
+      var block = ws.Range(ws.Cells(2, 1), ws.Cells(n, width)).Value2 || [];
+      for (var i = 0; i < block.length; i++) {
+        var row = block[i] || [];
+        var id = String(fmt1(row[cId - 1])).trim();
+        if (!id) continue;
+        out.total.push({
+          id: id,
+          sn: String(fmt1(row[cSn - 1])).trim(),
+          name: String(fmt1(row[cN - 1])).trim(),
+          assign: String(fmt1(row[cA - 1])).trim(),
+          status: cS ? String(fmt1(row[cS - 1])).trim() : ''
+        });
+      }
+    }
+  }
+
+  for (var si = 1; si <= Application.Sheets.Count; si++) {
+    var nm = Application.Sheets.Item(si).Name;
+    if (nm === '总表' || nm === '调剂池' || nm === '选项' || nm === '同步日志' || nm === '状态快照' ||
+        nm === '支队对照' || nm === '支队概况总览' || nm === '企业联络需求表' || nm === '开函统计') continue;
+    var ts = sheet(nm);
+    var tm = headerMap(ts);
+    if (!tm['entry_id'] || !tm['录取状态']) continue;
+    var tn = lastRow(ts), w2 = Math.max(tm['entry_id'], tm['姓名'] || 3);
+    var arr = [];
+    if (tn >= 2) {
+      var tb = ts.Range(ts.Cells(2, 1), ts.Cells(tn, w2)).Value2 || [];
+      for (var j = 0; j < tb.length; j++) {
+        var r2 = tb[j] || [];
+        var tid = String(fmt1(r2[tm['entry_id'] - 1])).trim();
+        if (!tid) continue;
+        arr.push([tid, String(fmt1(r2[0])).trim(),
+                  String(fmt1(r2[(tm['姓名'] || 3) - 1])).trim()]);
+      }
+    }
+    out.teams[nm] = arr;
+  }
+
+  var lg = sheet('同步日志');
+  if (lg) {
+    var ln = lastRow(lg);
+    if (ln >= 2) {
+      var lb = lg.Range(lg.Cells(2, 1), lg.Cells(ln, 2)).Value2 || [];
+      lb.forEach(function (x) {
+        var a1 = String(fmt1(x && x[0])).trim(), b1 = String(fmt1(x && x[1])).trim();
+        if (a1 || b1) out.log.push([a1, b1]);
+      });
     }
   }
   return JSON.stringify(out);
