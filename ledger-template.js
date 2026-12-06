@@ -1317,22 +1317,39 @@ function exportAll() {
 
 /* 清理：录取状态里误写入的时间戳（ISO 字符串）→ 清空 */
 function cleanStatus() {
+  var cleared = 0, kept = {}, teamCleared = 0;
+
+  // ① 总表：清掉误写入的时间戳，保留「录取/淘汰」
   var ws = sheet('总表');
-  if (!ws) return '无总表';
-  var m = headerMap(ws), cS = m['录取状态'], cId = m['entry_id'];
-  if (!cS) return '无录取状态列';
-  var n = lastRow(ws), cleared = 0, kept = {};
-  if (n >= 2) {
-    var sts = ws.Range(ws.Cells(2, cS), ws.Cells(n, cS)).Value2 || [];
-    for (var i = 0; i < sts.length; i++) {
-      var v = String(fmt1(sts[i] && sts[i][0] !== undefined ? sts[i][0] : sts[i])).trim();
-      if (/^\d{4}-\d{2}-\d{2}T/.test(v)) {
-        try { ws.Cells(2 + i, cS).Value2 = ''; } catch (e) {}
-        cleared++;
-      } else if (v) { kept[v] = (kept[v] || 0) + 1; }
+  if (ws) {
+    var m = headerMap(ws), cS = m['录取状态'], cId = m['entry_id'];
+    var n = lastRow(ws);
+    if (cS && n >= 2) {
+      var sts = ws.Range(ws.Cells(2, cS), ws.Cells(n, cS)).Value2 || [];
+      for (var i = 0; i < sts.length; i++) {
+        var v = String(fmt1(sts[i] && sts[i][0] !== undefined ? sts[i][0] : sts[i])).trim();
+        if (/^\d{4}-\d{2}-\d{2}T/.test(v)) {
+          try { ws.Cells(2 + i, cS).Value2 = ''; } catch (e) {}
+          cleared++;
+        } else if (v) { kept[v] = (kept[v] || 0) + 1; }
+      }
     }
   }
-  return 'cleanStatus: 清除时间戳 ' + cleared + ' 行，保留 ' + JSON.stringify(kept);
+
+  // ② 各支队分表：A 列整体清空（内容以总表为准，reflow 会按总表重建）
+  for (var si = 1; si <= Application.Sheets.Count; si++) {
+    var nm = Application.Sheets.Item(si).Name;
+    if (nm === '总表' || nm === '调剂池' || nm === '选项' || nm === '同步日志' || nm === '状态快照' ||
+        nm === '支队对照' || nm === '支队概况总览' || nm === '企业联络需求表' || nm === '开函统计') continue;
+    var ts = sheet(nm), tm = headerMap(ts);
+    if (!tm['entry_id'] || !tm['录取状态']) continue;
+    var tn = lastRow(ts);
+    if (tn >= 2) {
+      try { ts.Range(ts.Cells(2, 1), ts.Cells(tn, 1)).ClearContents(); teamCleared++; } catch (e2) {}
+    }
+  }
+
+  return 'cleanStatus: 清时间戳 ' + cleared + ' 行，保留 ' + JSON.stringify(kept) + '，清空分表A列 ' + teamCleared + ' 张';
 }
 
 /* ---------------- exportSheet / restoreSheet：开函等手工表搬运 ---------------- */
