@@ -828,7 +828,7 @@ function reflow(force, alwaysWrite) {
     if (!nm) { console.log('未匹配到分表: ' + key); return; }
     wroteKeys[nm] = 1;
     var ts = sheet(nm);
-    if (!ts) { return; }
+    if (!ts) { console.log('④ 分表取不到: ' + nm); return; }
     var tm = headerMap(ts);
     var desired = byTeam[key].map(function (o) {
       var oid = String(fmt1(o.v[m['entry_id'] - 1])).trim();
@@ -836,6 +836,7 @@ function reflow(force, alwaysWrite) {
     });
     var tn = lastRow(ts);
     var ncolT = Math.max(tm['entry_id'] || 1, 17);
+    console.log('④ 写[' + String(nm).slice(0, 8) + '] 原' + (tn - 1) + '行 → ' + desired.length + '行, 宽' + ncolT);
     if (tn >= 2) { try { ts.Range(ts.Cells(2, 1), ts.Cells(tn, ncolT)).ClearContents(); } catch (eC) {} }
     if (desired.length) {
       var width = ncolT;
@@ -848,6 +849,7 @@ function reflow(force, alwaysWrite) {
       catch (eW) { writeFail++; lastErr = (eW && eW.message) ? eW.message : String(eW); }
     }
     rebuilt++;
+    console.log('④ 写后[' + String(nm).slice(0, 8) + '] ' + (lastRow(ts) - 1) + '行');
   });
 
   // 没有人的分表：清空数据行
