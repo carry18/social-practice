@@ -417,10 +417,12 @@ function ensureSheets(teams) {
 /* ---------------- appendEntries：入库 ---------------- */
 
 function appendEntries(rows) {
+  console.log('reflow debounce ok');
   var ws = sheet('总表');
   if (!ws) throw new Error('找不到「总表」工作表');
   var m = headerMap(ws);
   var cAssign = m['分配状态'], cId = m['entry_id'];
+  console.log('reflow header ok');
   if (!cId) throw new Error('总表缺少 entry_id 列');
   var volCols = [];
   for (var v = 1; m['志愿' + v]; v++) volCols.push(m['志愿' + v]);
@@ -661,6 +663,7 @@ function resetAll(hard, preRows, noReflow) {
 /* ---------------- reflow：淘汰 / 捞起归位 ---------------- */
 
 function reflow(force, alwaysWrite) {
+  console.log('reflow start force=' + force);
   // 防抖：自动化可能对每次编辑都触发，30 秒内重复调用直接跳过（main 里传 true 强制）
   try {
     var lock = ensureSheet('同步日志');
@@ -670,10 +673,12 @@ function reflow(force, alwaysWrite) {
     lock.Cells(1, 4).Value2 = now;
   } catch (e0) {}
 
+  console.log('reflow debounce ok');
   var ws = sheet('总表');
   if (!ws) throw new Error('找不到「总表」工作表');
   var m = headerMap(ws);
   var cAssign = m['分配状态'], cId = m['entry_id'];
+  console.log('reflow header ok');
 
   var assign = {};
   var n = lastRow(ws);
@@ -682,6 +687,7 @@ function reflow(force, alwaysWrite) {
     if (id) assign[id] = String(fmt1(ws.Cells(r, cAssign).Value2)).trim();
   }
 
+  console.log('reflow assign read: ' + Object.keys(assign).length);
   // ① 先读总表的「录取状态」列作为底稿（分表为空时不会把已有结果冲掉）
   var moved = 0;
   var statusOf = {};
@@ -711,6 +717,7 @@ function reflow(force, alwaysWrite) {
     });
   });
 
+  console.log('reflow ① done: moved=' + moved + ' status=' + Object.keys(statusOf).length);
   // ② 调剂池「捞入支队」
   var ps = sheet('调剂池');
   var picked = 0;
