@@ -340,7 +340,7 @@ function ensureSheets(teams) {
   ws = ensureSheet('支队概况总览');
   writeHeader(ws, ['序号', '支队名', '地点', '承办院系', '参访时间', '天数', '人数', '名额',
                    '拟参访单位', '协调人', '同意类型', '是否拉群', '是否领队旗', '支队长',
-                   '支队长联系方式', '联络人（就协）']);
+                   '支队长联系方式', '联络人（就协）', '报名人数']);
   setWidths(ws, [6, 34, 14, 22, 14, 6, 6, 8, 40, 10, 12, 10, 12, 10, 16, 14]);
   if (lastRow(ws) < teams.length + 1) {
     teams.forEach(function (t, i) {
@@ -660,6 +660,65 @@ function resetAll(hard, preRows, noReflow) {
   return 'reset: 清空 ' + cleared + ' 张表 | ' + msg + ' | ' + sync + rf;
 }
 
+/* ---------------- 支队概况总览：人数列实时统计已录取 ---------------- */
+function refreshOverview() {
+  var ov = sheet('支队概况总览');
+  var tot = sheet('总表');
+  if (!ov || !tot) return 'overview: 缺表';
+
+  var tm = headerMap(tot);
+  var cA = tm['分配状态'], cS = tm['录取状态'];
+  if (!cA || !cS) return 'overview: 总表缺列';
+
+  // 统计每个支队「录取」人数 + 报名人数
+  var n = lastRow(tot), width = Math.max(cA, cS);
+  var admitted = {}, booked = {};
+  if (n >= 2) {
+    var blk = tot.Range(tot.Cells(2, 1), tot.Cells(n, width)).Value2 || [];
+    blk.forEach(function (r) {
+      var a = String(fmt1(r && r[cA - 1])).trim();
+      var s = String(fmt1(r && r[cS - 1])).trim();
+      if (!a) return;
+      booked[a] = (booked[a] || 0) + 1;
+      if (s === '录取') admitted[a] = (admitted[a] || 0) + 1;
+    });
+  }
+
+  var om = headerMap(ov);
+  // 表头补「报名人数」
+  if (!om['报名人数']) {
+    try { ov.Cells(1, 17).Value2 = '报名人数'; } catch (e) {}
+    om = headerMap(ov);
+  }
+  var cTeam = om['支队名'], cNum = om['人数'], cQuota = om['名额'], cBook = om['报名人数'];
+  if (!cTeam || !cNum) return 'overview: 总览缺列';
+
+  var cSLetter = colLetter(cS);
+  var cALetter = colLetter(cA);
+  var rows = 0;
+  for (var r2 = 2; r2 <= lastRow(ov); r2++) {
+    var label = String(fmt1(ov.Cells(r2, cTeam).Value2)).trim();
+    if (!label) continue;
+    // 人数 = 已录取（公式，随总表变化）
+    var f = '=COUNTIFS(总表!$' + cALetter + '$2:$' + cALetter + '$500,$' + colLetter(cTeam) + r2 +
+            ',总表!$' + cSLetter + '$2:$' + cSLetter + '$500,"录取")';
+    try { ov.Cells(r2, cNum).Formula = f; } catch (e1) {
+      try { ov.Cells(r2, cNum).Value2 = admitted[label] || 0; } catch (e2) {}
+    }
+    // 报名人数（静态，来自 CONFIG.teams.people，取不到就沿用统计值）
+    if (cBook) {
+      var ppl = '';
+      (CONFIG.teams || []).forEach(function (t) { if (String(t.label) === label) ppl = Number(t.people) || ''; });
+      try { ov.Cells(r2, cBook).Value2 = ppl !== '' ? ppl : (booked[label] || ''); } catch (e3) {}
+    }
+    rows++;
+  }
+  var sumAdm = 0, sumBook = 0;
+  Object.keys(admitted).forEach(function (k) { sumAdm += admitted[k]; });
+  Object.keys(booked).forEach(function (k) { sumBook += booked[k]; });
+  return 'overview: ' + rows + ' 队，录取 ' + sumAdm + '，报名 ' + sumBook;
+}
+
 /* ---------------- reflow：淘汰 / 捞起归位 ---------------- */
 
 function reflow(force, alwaysWrite) {
@@ -909,6 +968,7 @@ function reflow(force, alwaysWrite) {
 
   console.log('step⑥ 快照完成，开始涂色');
   paintAssignCol();
+  try { var ovMsg = refreshOverview(); console.log(ovMsg); } catch (eOv) { console.log('overview 失败: ' + eOv); }
   var rowsTxt = [];
   teamNames.forEach(function (nm) {
     var ts = sheet(nm);
